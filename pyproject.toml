@@ -7,7 +7,7 @@ name = "safecmd"
 dynamic = ["version"]
 description = "Call commands safely by checking them rigorously against an allow-list"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "Apache-2.0"
 authors = [{name = "Jeremy Howard", email = "github@jhoward.fastmail.fm"}]
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']

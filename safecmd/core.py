@@ -350,12 +350,7 @@ def unsafe_bash(
     rm_cmds:str=None,  # Temp remove these commands from allow list
     rm_dests:str=None,  # Temp remove these destinations from allow list
 ): # dict with 'success' or 'error' key; value is stdout+stderr for success, or error message otherwise
-    """Run a bash shell command line safely and return the output. `cmd` is parsed and all calls are checked against an allow-list.
-    If the command is not allowed, STOP and inform the user of the command run and error details; so they can decide whether to whitelist
-    it or run it themselves.
-    The default allow-list includes most standard unix commands and git subcommands that do not change state or are easily reverted.
-    All operators are supported. Output redirects are validated against allowed destinations.
-    cmds/dests and add_/rm_ params are comma-separated strs."""
+    """Run a bash shell command line safely and return the output. `cmd` is parsed and all calls are checked against an allow-list. If the command is not allowed, STOP and inform the user of the command run and error details; so they can decide whether to whitelist it or run it themselves. The default allow-list includes most standard unix commands and git subcommands that do not change state or are easily reverted. All operators are supported. Output redirects are validated against allowed destinations. cmds/dests and add_/rm_ params are comma-separated strs."""
     try: return {'success': safe_run(cmd, cmds, dests, add_cmds=add_cmds, add_dests=add_dests, rm_cmds=rm_cmds, rm_dests=rm_dests)}
     except PermissionError as e: return {'error': e}
 

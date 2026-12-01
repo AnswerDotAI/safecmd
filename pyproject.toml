@@ -18,10 +18,9 @@ dependencies = ['fastcore>=1.12.27', 'shfmt-py']
 Repository = "https://github.com/AnswerDotAI/safecmd"
 Documentation = "https://AnswerDotAI.github.io/safecmd"
 
-[project.entry-points.nbdev]
+
+[project.entry-points.fastship]
 safecmd = "safecmd._modidx:d"
-
-
 [project.scripts]
 safecmd = "safecmd.core:main"
 
@@ -31,11 +30,17 @@ version = {attr = "safecmd.__version__"}
 [tool.setuptools.packages.find]
 include = ["safecmd"]
 
-[tool.nbdev]
-to_meta = ["export"]
-allowed_metadata_keys = ['solveit']
-allowed_cell_metadata_keys = ['solveit_ai']
-custom_sidebar = false
-
 [tool.chkstyle]
 skip-path-re = "_modidx.py"
+
+[tool.fastship]
+to-meta = ["export"]
+allowed-metadata-keys = ['solveit']
+allowed-cell-metadata-keys = ['solveit_ai']
+math = "dollars"
+title = "safecmd"
+site-url = "https://AnswerDotAI.github.io/safecmd"
+description = "Call commands safely by checking them rigorously against an allow-list"
+open-graph = true
+twitter-card = true
+toc = true

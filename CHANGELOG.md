@@ -2,6 +2,14 @@
 
 <!-- do not remove -->
 
+## 0.1.17
+
+### New Features
+
+- Allow ship-export and ship-clean in default command config ([#27](https://github.com/AnswerDotAI/safecmd/pull/27)), thanks to [@jph00](https://github.com/jph00)
+- Check commands in loops, conditionals, functions, tests and assignments; match dests by whole path components and always allow system temp dir ([#26](https://github.com/AnswerDotAI/safecmd/issues/26))
+
+
 ## 0.1.16
 
 ### New Features

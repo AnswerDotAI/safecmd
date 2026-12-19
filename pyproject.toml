@@ -4,7 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "safecmd"
-dynamic = ["version"]
 description = "Call commands safely by checking them rigorously against an allow-list"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,6 +12,7 @@ authors = [{name = "Jeremy Howard", email = "github@jhoward.fastmail.fm"}]
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
 dependencies = ['fastcore>=1.12.27', 'shfmt-py']
+version = "0.1.18"
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/safecmd"
@@ -23,9 +23,6 @@ Documentation = "https://AnswerDotAI.github.io/safecmd"
 safecmd = "safecmd._modidx:d"
 [project.scripts]
 safecmd = "safecmd.core:main"
-
-[tool.setuptools.dynamic]
-version = {attr = "safecmd.__version__"}
 
 [tool.setuptools.packages.find]
 include = ["safecmd"]

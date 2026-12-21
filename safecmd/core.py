@@ -301,7 +301,6 @@ warn_cmds = {'sed','cat'}
 # %% #28df0b13
 def bash(
     cmd:str,  # Bash command string to execute - all shell features like pipes and subcommands are supported
-    as_dict:bool=False, # Return a dict response with 'success' or 'error' key
     rm_cmds:str=None,  # Temp remove these commands from allow list
     rm_dests:str=None  # Temp remove these destinations from allow list
 ):

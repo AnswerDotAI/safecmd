@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.19
+
+### New Features
+
+- Remove the unused as_dict argument from bash ([#29](https://github.com/AnswerDotAI/safecmd/pull/29)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.18
 
 ### Bug Fixes

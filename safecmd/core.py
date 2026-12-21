@@ -18,6 +18,7 @@ from configparser import ConfigParser
 from tempfile import NamedTemporaryFile, gettempdir
 
 from .bashxtract import *
+from .bashxtract import _arg_values, _extract
 
 # %% #2da56009
 def run(cmd, ignore_ex=False, split=False):
@@ -81,9 +82,11 @@ class CmdSpec(BasicRepr):
         if self.dest_pos: s += f' dest_pos={self.dest_pos}'
         return s
     
+    def _matches(self, toks): return tuple(toks[:len(self.name)]) == self.name
+
     def __call__(self, toks):
         "Returns True if allowed, False if no match or denied flag found"
-        if tuple(toks[:len(self.name)]) != self.name: return False
+        if not self._matches(toks): return False
         if not self.denied: return True
         for d in self.denied:
             if d in toks: return False
@@ -238,31 +241,6 @@ def validate_dest(dest, dests=None):
     return any(abs_dest == r or abs_dest.startswith(r.rstrip(os.sep) + os.sep) for r in roots)
 
 # %% #892pxeqemg6
-def _build_flag_dicts(cmds):
-    "Build exec_flags, dest_flags, exec_pos, dest_pos dicts from CmdSpec set"
-    exec_flags,dest_flags,exec_pos,dest_pos = {},{},{},{}
-    for spec in cmds:
-        name = spec.name[0] if len(spec.name) == 1 else ' '.join(spec.name)
-        if spec.exec_flags: exec_flags[name] = spec.exec_flags
-        if spec.dest_flags: dest_flags[name] = spec.dest_flags
-        if spec.exec_pos: exec_pos[name] = spec.exec_pos
-        if spec.dest_pos: dest_pos[name] = spec.dest_pos
-    return exec_flags, dest_flags, exec_pos, dest_pos
-
-def _spec_for(toks, cmds):
-    "Find matching CmdSpec for command tokens"
-    return first(s for s in cmds if s(toks))
-
-def _validate_dest_args(toks, cmds, dests):
-    "Raise if command has dest requirements that can't be resolved"
-    spec = _spec_for(toks, cmds)
-    if not spec: return
-    args = list(toks[len(spec.name):])
-    for pos in spec.dest_pos:
-        try: d = args[pos]
-        except IndexError: raise DisallowedCmd(toks, toks[0] if toks else None) from None
-        if not validate_dest(d, dests): raise DisallowedDest(d)
-
 def validate(
     cmd:str,  # Bash command string to validate
     cmds=None,  # Allowed commands set; defaults to ok_cmds
@@ -271,25 +249,35 @@ def validate(
     "Validate `cmd` against allowlists; raises DisallowedCmd or DisallowedDest on failure"
     if cmds is None: cmds = ok_cmds
     if dests is None: dests = ok_dests
-    exec_flags, dest_flags, exec_pos, dest_pos = _build_flag_dicts(cmds)
-    commands, ops, redirects = extract_commands(cmd, exec_flags=exec_flags, dest_flags=dest_flags, dest_pos=dest_pos, exec_pos=exec_pos)
-    for c in commands:
-        if not validate_cmd(c, cmds): raise DisallowedCmd(c, c[0] if c else None)
-    for c in commands: _validate_dest_args(c, cmds, dests)
-    for op, dest in redirects:
+
+    def scan(commands):
+        nested, targets = [], []
+        for toks in commands:
+            matching = [s for s in cmds if s._matches(toks)]
+            if not validate_cmd(toks, matching): raise DisallowedCmd(toks, toks[0])
+            for spec in matching:
+                args = toks[len(spec.name):]
+                if any(not -len(args) <= i < len(args) for i in spec.dest_pos): raise DisallowedCmd(toks, toks[0])
+                nested.extend(v for _,v in _arg_values(args, spec.exec_flags, spec.exec_pos))
+                targets.extend(_arg_values(args, spec.dest_flags, spec.dest_pos))
+        return nested, targets
+
+    _, _, redirects = _extract(cmd, 'shfmt', scan)
+    for _, dest in redirects:
         if not validate_dest(dest, dests): raise DisallowedDest(dest)
 
 # %% #306cdb34
-def _eff_sets(cmds=None, dests=None, add_cmds=None, add_dests=None, rm_cmds=None, rm_dests=None):
+def _eff_sets(cmds=None, dests=None, add_cmds=None, add_dests=None, *, rm_cmds, rm_dests):
     "Compute effective cmd specs and dest sets from defaults + overrides"
-    eff_dests = _split_set(dests) if dests else ok_dests.copy()
-    eff_cmds = _split_specs(cmds) if cmds else ok_cmds.copy()
-    eff_dests |= _split_set(add_dests)
-    eff_dests -= _split_set(rm_dests)
-    new_cmds = _split_specs(add_cmds)
-    eff_cmds = (eff_cmds - new_cmds) | new_cmds
-    eff_cmds -= {CmdSpec(c) for c in _split_set(rm_cmds)}
-    return eff_cmds, eff_dests
+    dests = _split_set(dests) if dests else ok_dests
+    cmds = _split_specs(cmds) if cmds else ok_cmds
+    new = _split_specs(add_cmds)
+    cmds = ((cmds - new) | new) - {CmdSpec(c) for c in _split_set(rm_cmds)}
+    return cmds, (dests | _split_set(add_dests)) - _split_set(rm_dests)
+
+def _checked_run(cmd, cmds, dests, ignore_ex=False, split=False):
+    validate(cmd, cmds, dests)
+    return run(cmd, ignore_ex, split)
 
 # %% #1522b1d5
 def safe_run(
@@ -304,9 +292,8 @@ def safe_run(
     split:bool=False,  # If True, return stdout and stderr separately
 ) -> str:  # Combined stdout/stderr output
     "Run `cmd` in shell if all commands and destinations are in allowlists, else raise"
-    eff_cmds, eff_dests = _eff_sets(cmds, dests, add_cmds, add_dests, rm_cmds, rm_dests)
-    validate(cmd, eff_cmds, eff_dests)
-    return run(cmd, ignore_ex=ignore_ex, split=split)
+    allowed = _eff_sets(cmds, dests, add_cmds, add_dests, rm_cmds=rm_cmds, rm_dests=rm_dests)
+    return _checked_run(cmd, *allowed, ignore_ex=ignore_ex, split=split)
 
 # %% #ed57e24e
 warn_cmds = {'sed','cat'}
@@ -318,27 +305,21 @@ def bash(
     rm_cmds:str=None,  # Temp remove these commands from allow list
     rm_dests:str=None  # Temp remove these destinations from allow list
 ):
-    """Run a bash shell command line safely and return the concatencated stdout and stderr.
-    Since it is run with `bash`, special chars like `$` and `*` are handled by the shell, so must be quoted if literal.
+    """Run a shell command after validation and return stdout followed by stderr.
+    Quote special shell characters like `$` and `*` when you mean them literally.
     `cmd` is parsed and all calls are checked against an allow-list.
     The default allow-list includes most standard unix commands and git subcommands that do not change state or are easily reverted.
     All operators are supported. Output redirects are validated against allowed destinations (default: ./ and /tmp).
     rm_ params are comma-separated strs."""
-    try: res = safe_run(cmd, rm_cmds=rm_cmds, rm_dests=rm_dests)
-    except DisallowedCmd as e:
-        if e.name in warn_cmds: return f"warning: {e.name} not recommended here. Command NOT run. Review available tools carefully and try something more suitable than this bash CLI."
-        eff_cmds, eff_dests = _eff_sets(rm_cmds=rm_cmds, rm_dests=rm_dests)
-        e.add_note(f'''\
-allowed_cmds: {joins('; ', eff_cmds)}
-suggestion: rerun using an allowed cmd, or ask user to provide permission''')
-        raise
+    cmds, dests = _eff_sets(rm_cmds=rm_cmds, rm_dests=rm_dests)
+    try: return _checked_run(cmd, cmds, dests)
     except PermissionError as e:
-        eff_cmds, eff_dests = _eff_sets(rm_cmds=rm_cmds, rm_dests=rm_dests)
-        e.add_note(f'''\
-allowed_dests: {joins('; ', eff_dests)}
-suggestion: rerun using an allowed dest, or ask user to provide permission''')
+        if isinstance(e, DisallowedCmd):
+            if e.name in warn_cmds: return f"warning: {e.name} not recommended here. Command NOT run. Review available tools carefully and try something more suitable than this bash CLI."
+            kind, allowed = 'cmd', cmds
+        else: kind, allowed = 'dest', dests
+        e.add_note(f"allowed_{kind}s: {joins('; ', allowed)}\nsuggestion: rerun using an allowed {kind}, or ask user to provide permission")
         raise
-    return res
 
 # %% #1ed78ed3
 def unsafe_bash(
@@ -414,7 +395,7 @@ def ex_str(
         f.write(s)
         f.flush()
         p = f.name
-        if linenums: return ex(p, linenums=True, sw=sw, as_dict=as_dict)
+        if linenums: return ex(p, cmds, linenums=True, sw=sw, as_dict=as_dict)
         res = ex(p, cmds, sw=sw, as_dict=True)
         if 'error' in res: return res if as_dict else f'err: {res["error"]}'
         txt = Path(p).read_text()

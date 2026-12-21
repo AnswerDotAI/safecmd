@@ -22,6 +22,10 @@ def parse_bash(cmd:str, shfmt:str='shfmt'):
     return json.loads(res.stdout)
 
 # %% #9c322e10
+def _source(node, cmd):
+    "shfmt offsets count UTF-8 bytes."
+    return cmd.encode()[node['Pos']['Offset']:node['End']['Offset']].decode()
+
 def part_text(p, cmd):
     "Extracts the text value from a single word part node in the shfmt AST."
     t = p.get('Type', '')
@@ -32,9 +36,7 @@ def part_text(p, cmd):
         name = p['Param']['Value']
         if p.get('Index'): name += '[' + word_text(p['Index'], cmd) + ']'
         return '${' + name + '}' if p.get('Rbrace') else '$' + name
-    if t in ('CmdSubst', 'ProcSubst'):
-        start, end = p['Pos']['Offset'], p['End']['Offset']
-        return cmd[start:end]
+    if t in ('CmdSubst', 'ProcSubst'): return _source(p, cmd)
     return ''
 
 # %% #5379f8c2
@@ -47,43 +49,41 @@ _op_samples = dict(bin=['&&','||','|','|&'], redir=['>','>>','<','<&','>&','&>',
 
 _op_map = _redir_ops = _write_ops = None
 
-def _walk(x, fn):
+def _walk(x):
     if isinstance(x, dict):
-        yield from fn(x)
-        for v in x.values(): yield from _walk(v, fn)
+        yield x
+        for v in x.values(): yield from _walk(v)
     elif isinstance(x, list):
-        for v in x: yield from _walk(v, fn)
+        for v in x: yield from _walk(v)
 
-def _find_op(typ): return lambda n: [n['Op']] if n.get('Type')==typ and 'Op' in n else []
-def _find_redir(n): return [r['Op'] for r in n.get('Redirs', []) if r.get('Op') is not None]
+def _redirs(node): return (r for n in _walk(node) for r in n.get('Redirs', []))
 
 def _ensure_ops():
     global _op_map, _redir_ops, _write_ops, _hstr_op
     if _op_map is not None: return
-    _op_map = {next(_walk(parse_bash(f'a {s} b'), _find_op('BinaryCmd'))): s for s in _op_samples['bin']}
-    rm = {next(_walk(parse_bash(f'a {s} b'), _find_redir)): s for s in _op_samples['redir']}
+    _op_map = {parse_bash(f'a {s} b')['Stmts'][0]['Cmd']['Op']:s for s in _op_samples['bin']}
+    rm = {next(_redirs(parse_bash(f'a {s} b')))['Op']:s for s in _op_samples['redir']}
     _hstr_op = next(k for k,v in rm.items() if v=='<<<')
     _redir_ops = {k:v for k,v in rm.items() if v!='<<<'}
     _write_ops = {k:v for k,v in _redir_ops.items() if v in ('>','>>','&>','&>>')}
 
 # %% #4804fa0e
-def _cmd_toks(c, cmd):
-    "Tokens of command node `c`: a simple command, or a declaration such as `export`"
-    if c.get('Type') == 'CallExpr': return [word_text(a, cmd) for a in c.get('Args', [])]
-    if c.get('Type') == 'DeclClause': return [c['Variant']['Value']] + [cmd[a['Pos']['Offset']:a['End']['Offset']] for a in c.get('Args', [])]
-    return []
+def _cmd_toks(stmt, cmd):
+    c = stmt['Cmd']
+    args = c.get('Args', [])
+    if c['Type']=='CallExpr': toks = [word_text(a, cmd) for a in args]
+    elif c['Type']=='DeclClause': toks = [c['Variant']['Value']] + [_source(a, cmd) for a in args]
+    else: return []
+    if not toks: return []
+    for r in stmt.get('Redirs', []):
+        if hdoc := r.get('Hdoc'): toks.append(word_text(hdoc, cmd).rstrip('\n'))
+        elif r.get('Op') == _hstr_op: toks.extend(['<<<', word_text(r['Word'], cmd)])
+    return toks
 
 def collect_cmds(node, cmd):
     "Walk AST node and collect every command it runs as a token list"
     _ensure_ops()
-    commands = []
-    for s in _walk(node, lambda n: [n] if 'Cmd' in n else []):
-        if not (toks := _cmd_toks(s['Cmd'], cmd)): continue
-        for r in s.get('Redirs', []):
-            if hdoc := r.get('Hdoc'): toks.append(word_text(hdoc, cmd).rstrip('\n'))
-            elif r.get('Op') == _hstr_op: toks.extend(['<<<', word_text(r['Word'], cmd)])
-        commands.append(toks)
-    return commands
+    return [toks for s in _walk(node) if 'Cmd' in s and (toks := _cmd_toks(s, cmd))]
 
 # %% #2ba597a5
 _attr_ops = dict(Background='&', Semicolon=';', Assigns='=')
@@ -92,13 +92,11 @@ def collect_ops(node, ops=None):
     "Walk AST node and collect all operators into a set"
     _ensure_ops()
     if ops is None: ops = set()
-    if not isinstance(node, dict): return ops
-    for attr, op in _attr_ops.items():
-        if node.get(attr): ops.add(op)
-    for r in node.get('Redirs', []):
-        if op := _redir_ops.get(r.get('Op')): ops.add(op)
-    if op := _op_map.get(node.get('Op')): ops.add(op)
-    for v in node.values(): collect_ops(v, ops) if isinstance(v, dict) else [collect_ops(x, ops) for x in v] if isinstance(v, list) else None
+    for n in _walk(node):
+        ops.update(op for attr,op in _attr_ops.items() if n.get(attr))
+        for r in n.get('Redirs', []):
+            if op := _redir_ops.get(r.get('Op')): ops.add(op)
+        if op := _op_map.get(n.get('Op')): ops.add(op)
     return ops
 
 # %% #3661batrbds
@@ -106,46 +104,30 @@ def collect_redirects(node, cmd, redirects=None):
     "Walk AST node and collect all write redirect destinations as (op, dest) tuples"
     _ensure_ops()
     if redirects is None: redirects = []
-    if not isinstance(node, dict): return redirects
-    for r in node.get('Redirs', []):
+    for r in _redirs(node):
         if not (word := r.get('Word')): continue
         op,dest = _redir_ops.get(r.get('Op')),word_text(word, cmd)
         is_file = r.get('Op') in _write_ops
         if op == '>&' and not r.get('N'): is_file = not (dest == '-' or re.fullmatch(r'[0-9]+-?', dest))
         if is_file: redirects.append((op, dest))
-    for v in node.values():
-        if isinstance(v, dict): collect_redirects(v, cmd, redirects)
-        elif isinstance(v, list): [collect_redirects(x, cmd, redirects) for x in v]
     return redirects
 
 # %% #c37daee0
+def _arg_values(args, flags, positions):
+    for flag, value in zip(args, args[1:]):
+        if flag in flags: yield flag, value
+    for i in positions:
+        if -len(args) <= i < len(args): yield i, args[i]
+
 def scan_flag_args(commands, exec_flags=None, dest_flags=None, dest_pos=None, exec_pos=None):
     "Scan commands for exec/dest flags and positional exec/dest args"
     extra_cmds, extra_dests = [], []
-    if not exec_flags: exec_flags = {}
-    if not dest_flags: dest_flags = {}
-    if not dest_pos: dest_pos = {}
-    if not exec_pos: exec_pos = {}
-    
     for toks in commands:
         if not toks: continue
-        cmd_name = toks[0]
-        if cmd_name in exec_flags:
-            for i, tok in enumerate(toks[:-1]):
-                if tok in exec_flags[cmd_name]: extra_cmds.append(toks[i+1])
-        if cmd_name in dest_flags:
-            for i, tok in enumerate(toks[:-1]):
-                if tok in dest_flags[cmd_name]: extra_dests.append((tok, toks[i+1]))
-        args = toks[1:]
-        if cmd_name in exec_pos:
-            for idx in exec_pos[cmd_name]:
-                try: extra_cmds.append(args[idx])
-                except IndexError: pass
-        if cmd_name in dest_pos:
-            for idx in dest_pos[cmd_name]:
-                try: extra_dests.append((idx, args[idx]))
-                except IndexError: pass
-    
+        name, *args = toks
+        def values(flags, pos): return _arg_values(args, (flags or {}).get(name, ()), (pos or {}).get(name, ()))
+        extra_cmds.extend(v for _,v in values(exec_flags, exec_pos))
+        extra_dests.extend(values(dest_flags, dest_pos))
     return extra_cmds, extra_dests
 
 
@@ -157,27 +139,26 @@ HANDLED_TYPES = {'File', 'CallExpr', 'BinaryCmd', 'Subshell', 'Block', 'IfClause
 
 def check_types(node):
     "Raise ValueError if AST contains unhandled node types"
-    if not isinstance(node, dict): return
-    if (t := node.get('Type')) and t not in HANDLED_TYPES: raise ValueError(f"Unhandled bash construct: {t}")
-    for v in node.values():
-        if isinstance(v, dict): check_types(v)
-        elif isinstance(v, list): [check_types(x) for x in v]
+    for n in _walk(node):
+        if (t := n.get('Type')) and t not in HANDLED_TYPES: raise ValueError(f"Unhandled bash construct: {t}")
 
 # %% #9624cafa
+def _extract(cmd, shfmt, scan):
+    commands, ops, redirects = [], set(), []
+    def visit(src):
+        tree = parse_bash(src, shfmt=shfmt)
+        check_types(tree)
+        local = collect_cmds(tree, src)
+        commands.extend(local)
+        collect_ops(tree, ops)
+        collect_redirects(tree, src, redirects)
+        nested, dests = scan(local)
+        for sub in nested: visit(sub)
+        redirects.extend(dests)
+    visit(cmd)
+    return commands, ops, redirects
+
 def extract_commands(cmd, shfmt='shfmt', exec_flags=None, dest_flags=None, dest_pos=None, exec_pos=None):
     "Split bash command into (commands, operators, redirects)"
-    ast = parse_bash(cmd, shfmt=shfmt)
-    check_types(ast)
-    commands = collect_cmds(ast, cmd)
-    ops = collect_ops(ast)
-    redirects = collect_redirects(ast, cmd)
-    
-    extra_cmds, extra_dests = scan_flag_args(commands, exec_flags, dest_flags, dest_pos, exec_pos)
-    for ecmd in extra_cmds:
-        nested_cmds, nested_ops, nested_redirs = extract_commands(ecmd, shfmt, exec_flags, dest_flags, dest_pos, exec_pos)
-        commands.extend(nested_cmds)
-        ops.update(nested_ops)
-        redirects.extend(nested_redirs)
-    redirects.extend(extra_dests)
-    
-    return commands, ops, redirects
+    def scan(commands): return scan_flag_args(commands, exec_flags, dest_flags, dest_pos, exec_pos)
+    return _extract(cmd, shfmt, scan)

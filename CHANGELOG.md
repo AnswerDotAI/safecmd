@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.18
+
+### Bug Fixes
+
+- Validate matched commands and preserve shell edits ([#28](https://github.com/AnswerDotAI/safecmd/pull/28)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.17
 
 ### New Features

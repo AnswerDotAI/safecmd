@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.20
+
+### New Features
+
+- Inspect Bash commands, operators and write destinations in one pass ([#30](https://github.com/AnswerDotAI/safecmd/pull/30)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.19
 
 ### New Features

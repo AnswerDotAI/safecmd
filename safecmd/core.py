@@ -18,7 +18,7 @@ from configparser import ConfigParser
 from tempfile import NamedTemporaryFile, gettempdir
 
 from .bashxtract import *
-from .bashxtract import _arg_values, _extract
+from .bashxtract import _arg_values
 
 # %% #2da56009
 def run(cmd, ignore_ex=False, split=False):
@@ -262,8 +262,7 @@ def validate(
                 targets.extend(_arg_values(args, spec.dest_flags, spec.dest_pos))
         return nested, targets
 
-    _, _, redirects = _extract(cmd, 'shfmt', scan)
-    for _, dest in redirects:
+    for _, dest in Bash(cmd, scan=scan).redirects:
         if not validate_dest(dest, dests): raise DisallowedDest(dest)
 
 # %% #306cdb34

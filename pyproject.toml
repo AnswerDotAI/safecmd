@@ -12,7 +12,7 @@ authors = [{name = "Jeremy Howard", email = "github@jhoward.fastmail.fm"}]
 keywords = ['nbdev', 'jupyter', 'notebook', 'python']
 classifiers = ["Natural Language :: English", "Intended Audience :: Developers", "Development Status :: 3 - Alpha", "Programming Language :: Python :: 3", "Programming Language :: Python :: 3 :: Only"]
 dependencies = ['fastcore>=1.12.27', 'shfmt-py>=4.3.0']
-version = "0.1.20"
+version = "0.1.21"
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/safecmd"

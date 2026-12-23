@@ -365,17 +365,21 @@ def ex(
     ex commands include in/dedent, join, `g/pat/cmd`, copy/cut/paste, etc.
     Tip: `grep -n` / `rg -n` line numbers match ex addressing — find then fix.
     Tip: use `#`, `@`, `+`, or `;` as alternate `s` delimiters to avoid escaping `/`. `|` won't work (command separator)."""
+    return _ex(path, cmds, sw, linenums, as_dict)
+
+def _ex(path, cmds, sw, linenums, as_dict, *, read_back=False):
     if not validate_dest(path): raise DisallowedDest(path)
     os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
     cmds = cmds.strip()
-    if linenums: cmds = (cmds + '\n' if cmds else '') + '%#'
     if cmds: cmds += '\n'
+    if linenums: cmds += '%#\n'
     cmd = f"ex --clean -V1 {shlex.quote(path)} <<'EX_EOF'\nset noai\nset et\nset sw={sw}\n{cmds}x\nEX_EOF"
-    rc,out,err = safe_run(cmd, ignore_ex=True, split=True)
-    err_lines = err.split('Entering Ex mode.')[-1].splitlines()[1:]
+    _,out,err = safe_run(cmd, ignore_ex=True, split=True)
+    err_lines = err.rpartition('Entering Ex mode.')[2].splitlines()[1:]
     errs = '\n'.join(l for l in err_lines if l[:1]=='E' and l[1:2].isdigit() and "E749" not in l)
     if errs: return {'error': errs} if as_dict else f'err: {errs}'
-    if not out.strip(): out = f'Applied to {path}'
+    if read_back and not linenums: out = Path(path).read_text()
+    elif not out.strip(): out = f'Applied to {path}'
     return {'success': out} if as_dict else out
 
 # %% #506e4cdd
@@ -392,12 +396,7 @@ def ex_str(
     with NamedTemporaryFile('w', suffix='.txt') as f:
         f.write(s)
         f.flush()
-        p = f.name
-        if linenums: return ex(p, cmds, linenums=True, sw=sw, as_dict=as_dict)
-        res = ex(p, cmds, sw=sw, as_dict=True)
-        if 'error' in res: return res if as_dict else f'err: {res["error"]}'
-        txt = Path(p).read_text()
-        return {'success': txt} if as_dict else txt
+        return _ex(f.name, cmds, sw, linenums, as_dict, read_back=True)
 
 # %% #499432dd
 def sed(

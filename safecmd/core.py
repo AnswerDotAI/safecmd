@@ -47,8 +47,11 @@ class CmdSpec(BasicRepr):
         dest_pos=None   # positional arg indices (0-based) that are destinations to validate
     ):
         self.name = tuple(name.split())
-        self.denied,self.exec_flags,self.dest_flags = set(denied or []),set(exec_flags or []),set(dest_flags or [])
-        self.exec_pos,self.dest_pos = set(exec_pos or []),set(dest_pos or [])
+        self.denied = set(denied or ())
+        self.exec_flags = set(exec_flags or ())
+        self.dest_flags = set(dest_flags or ())
+        self.exec_pos = set(exec_pos or ())
+        self.dest_pos = set(dest_pos or ())
 
     @classmethod
     def _split_pos(cls, vals):
@@ -62,13 +65,13 @@ class CmdSpec(BasicRepr):
     @classmethod
     def from_str(cls, s):
         "Create from 'cmd:-flag1|-flag2:exec=-exec|$0:dest=-o|$-1' format"
-        parts = s.split(':')
-        name,denied,exec_flags,dest_flags,exec_pos,dest_pos = parts[0],None,None,None,None,None
-        for p in parts[1:]:
-            if p.startswith('exec='): exec_flags, exec_pos = cls._split_pos(p[5:].split('|'))
-            elif p.startswith('dest='): dest_flags, dest_pos = cls._split_pos(p[5:].split('|'))
-            else: denied = p.split('|') if p else None
-        return cls(name, denied, exec_flags, dest_flags, exec_pos, dest_pos)
+        name,*parts = s.split(':')
+        rules = {}
+        for p in parts:
+            if p.startswith('exec='): rules['exec_flags'],rules['exec_pos'] = cls._split_pos(p[5:].split('|'))
+            elif p.startswith('dest='): rules['dest_flags'],rules['dest_pos'] = cls._split_pos(p[5:].split('|'))
+            else: rules['denied'] = p.split('|') if p else None
+        return cls(name, **rules)
         
     def __hash__(self): return hash(self.name)
     def __eq__(self, b): return self.name==b.name
@@ -439,11 +442,9 @@ import argparse,sys
 def main():
     p = argparse.ArgumentParser(description='Run a command (kinda) safely')
     p.add_argument('cmd', nargs=argparse.REMAINDER, help='Command and arguments')
-    args = p.parse_args()
-    if not args.cmd:
+    cmd = p.parse_args().cmd
+    if not cmd:
         p.print_help()
         sys.exit(1)
-    try: print(safe_run(' '.join(args.cmd)))
-    except DisallowedError as e:
-        print(f"Command not allowed: {e}", file=sys.stderr)
-        sys.exit(1)
+    try: print(safe_run(' '.join(cmd)))
+    except DisallowedError as e: sys.exit(f"Command not allowed: {e}")

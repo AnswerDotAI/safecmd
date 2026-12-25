@@ -251,7 +251,6 @@ def validate(
 ):
     "Validate `cmd` against allowlists; raises DisallowedCmd or DisallowedDest on failure"
     if cmds is None: cmds = ok_cmds
-    if dests is None: dests = ok_dests
 
     def scan(commands):
         nested, targets = [], []
